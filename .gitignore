@@ -1,4 +1,4 @@
-﻿# Ignore everything in the repository root.
+# Ignore everything in the repository root.
 /*
 
 # Keep this ignore file and root-level AutoHotkey scripts.
@@ -51,3 +51,8 @@
 !/Updata_list/
 /Updata_list/*
 !/Updata_list/*.md
+
+# README interface screenshots
+!/docs/
+!/docs/screenshots/
+!/docs/screenshots/*.png

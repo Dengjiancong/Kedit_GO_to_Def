@@ -1,4 +1,4 @@
-﻿# Kedit GO to Def
+# Kedit GO to Def
 
 **让操作，随心而动。**
 
@@ -8,6 +8,21 @@
 
 [使用指南 Wiki](https://github.com/Dengjiancong/Kedit_GO_to_Def/wiki) · [Gitea 下载](https://gitea.evadd.xyz:88/EVADD/Kedit_GO_to_Def/releases) · [GitHub 下载](https://github.com/Dengjiancong/Kedit_GO_to_Def/releases) · [问题反馈](https://github.com/Dengjiancong/Kedit_GO_to_Def/issues) · [交流讨论](https://github.com/Dengjiancong/Kedit_GO_to_Def/discussions)
 
+## 界面一览
+
+### 统一中控 · 公告与动态背景
+
+![Kedit 中控主页：分类导航、公告栏与视频背景](docs/screenshots/home.png)
+
+从左侧导航进入快捷键配置、桌宠与 OSD、更新和使用统计。页面支持图片、GIF 与 MP4 背景，配置面板可折叠。
+
+| 本地使用统计 | 更新中心 |
+| :---: | :---: |
+| [![使用统计：功能次数柱状图与概览卡片](docs/screenshots/statistics.png)](docs/screenshots/statistics.png) | [![更新中心：发现新版本状态与操作卡片](docs/screenshots/updates.png)](docs/screenshots/updates.png) |
+| 查看常用功能、使用趋势与年度活跃墙 | 查看版本状态、更新说明与网络诊断 |
+
+<sub>点击小图查看原图。截图来自中控实际界面；统计使用测试数据，更新页为管理员状态预览，不会执行下载安装。背景和图标可自定义，实际效果以所用版本及配置为准。</sub>
+
 ## 下载与开始使用
 
 1. 从 **Gitea 主更新源**或 GitHub 发行页选择版本，下载 `Kedit_GO_to_Def.exe`。
@@ -15,7 +30,7 @@
 3. 从 Windows 托盘打开中控，查看当前绑定和功能说明。
 4. 在对应编辑器中测试快捷键，再按自己的习惯调整。
 
-> **版本说明（2026-10-11）**：以下功能按开发代码 `v19.00-Amiya.v008` 整理，不代表这些功能均已随公开 EXE 发布。当前 Gitea 最新发行标签为 `v18.30-Meme.v200`，GitHub 为 `v18.30-Meme.v009`；下载时以发行页的实时版本及说明为准。
+> **版本说明**：请以发行页的最新正式版及更新说明为准；源码中的开发改动不一定已包含在公开 EXE 中。
 
 当前中控基于 Windows WPF，目标为 **.NET Framework 4.7.2**；桌宠使用 WebView2。历史 AHK 版本的兼容性不代表新版中控支持 Windows XP。普通用户优先使用编译后的 EXE；源码运行与构建使用 **AutoHotkey v1**，不是 v2。
 
