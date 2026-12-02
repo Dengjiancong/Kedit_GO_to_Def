@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 1,
-  "updated_at": "2026-10-08",
+  "revision": 3,
+  "updated_at": "2026-10-17",
   "carousel": {
     "interval_seconds": 5,
     "direction": "left_to_right",
@@ -32,6 +32,12 @@
       "id": "announcements",
       "title": "公告",
       "items": [
+        {
+          "id": "v101-update-hotfix",
+          "title": "更新功能修复提醒：请升级至最新正式版",
+          "date": "2026-10-17",
+          "target_url": "https://gitea.evadd.xyz:88/EVADD/Kedit_Content/src/branch/main/announcements/update-guide.md"
+        },
         {
           "id": "discussion-entry",
           "title": "欢迎交流：分享使用体验与改进建议",

@@ -12,6 +12,12 @@ using System.Windows.Media;
 namespace Kedit.Console {
  internal sealed class ColumnFillWindow : Window {
   readonly string folder, source, sizeSettings;
+  string draftPath, preferencePath;
+  bool allowClose, composing, waiting, sent;
+  System.Windows.Threading.DispatcherTimer exchange, draftTimer;
+  Button completed;
+  bool Live { get { return File.Exists(Path.Combine(folder,"live")); } }
+
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
   readonly TextBox editor = new TextBox();
@@ -32,6 +38,17 @@ namespace Kedit.Console {
    folder=directory; source=File.ReadAllText(Path.Combine(folder,"source.txt"));
    Title="Kedit 列编辑"; Width=1000; Height=700; MinWidth=700; MinHeight=450;
    sizeSettings=settingsPath??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Kedit","ColumnEditor","window-size.txt");
+   preferencePath=sizeSettings+".exit-without-prompt";
+   using(var sha=System.Security.Cryptography.SHA256.Create()) {
+    string key=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(source))).Replace("-","");
+    draftPath=Path.Combine(Path.GetDirectoryName(sizeSettings),"drafts",key+".txt");
+   }
+   Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) {
+    if(allowClose || !Live)return;
+    if(waiting){e.Cancel=true;status.Text="正在写回，请等待响应。";return;}
+    if(!ConfirmExit()){e.Cancel=true;return;}
+    if(!PersistDraft()){e.Cancel=true;return;}
+   };
    var screen=System.Windows.Forms.Screen.FromHandle(GetForegroundWindow());
    WindowStartupLocation=WindowStartupLocation.Manual;
    SourceInitialized+=delegate {
@@ -68,13 +85,21 @@ namespace Kedit.Console {
    DockPanel.SetDock(header,Dock.Top); root.Children.Add(header);
    header.Children.Add(new TextBlock { Text="直接编辑文本 · Alt + 鼠标拖动选择矩形 · 方向键移动，Shift+方向键扩展", Margin=new Thickness(0,0,0,8) });
    header.Children.Add(skip);
+   var exitPrompt=new CheckBox {Content="退出时询问",Foreground=Foreground,IsChecked=!File.Exists(preferencePath)};
+   header.Children.Add(exitPrompt);
+   exitPrompt.Click+=delegate {try {Directory.CreateDirectory(Path.GetDirectoryName(preferencePath));if(exitPrompt.IsChecked==true)File.Delete(preferencePath);else File.WriteAllText(preferencePath,"1");}catch(Exception ex){status.Text=ex.Message;}};
    var footer=new DockPanel { Margin=new Thickness(0,12,0,0) };
    DockPanel.SetDock(footer,Dock.Bottom); root.Children.Add(footer);
    var buttons=new StackPanel { Orientation=Orientation.Horizontal };
    DockPanel.SetDock(buttons,Dock.Right); footer.Children.Add(buttons);
    var confirm=new Button { Content="确认写回  Ctrl+Enter", Padding=new Thickness(16,8,16,8) };
-   var cancel=new Button { Content="取消", Padding=new Thickness(16,8,16,8), Margin=new Thickness(10,0,0,0), IsCancel=true };
+   var cancel=new Button { Content="取消", Padding=new Thickness(16,8,16,8), Margin=new Thickness(10,0,0,0), IsCancel=false };
    buttons.Children.Add(confirm); buttons.Children.Add(cancel); footer.Children.Add(status);
+   completed=new Button {Content="确认已写回并关闭",Padding=new Thickness(12,8,12,8),Visibility=Visibility.Collapsed};
+   buttons.Children.Add(completed);
+   completed.Click+=delegate { try { if(File.Exists(draftPath))File.Delete(draftPath);allowClose=true;Close(); }catch(Exception ex){status.Text=ex.Message;} };
+   var copy=new Button {Content="复制全部",Padding=new Thickness(12,8,12,8)};buttons.Children.Add(copy);
+   copy.Click+=delegate {try{Clipboard.SetText(editor.Text);}catch(Exception ex){status.Text=ex.Message;}};
    confirm.Click+=delegate { Save(); }; cancel.Click+=delegate { Close(); };
    editor.AcceptsReturn=true; editor.AcceptsTab=true; editor.TextWrapping=TextWrapping.NoWrap;
    editor.VerticalScrollBarVisibility=ScrollBarVisibility.Auto; editor.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
@@ -83,15 +108,37 @@ namespace Kedit.Console {
    editor.FontFamily=new FontFamily("Consolas"); editor.FontSize=15; editor.Padding=new Thickness(10);
    editor.IsUndoEnabled=false; editor.Text=source; previous=source;
    var decorator=new AdornerDecorator { Child=editor }; root.Children.Add(decorator);
+   InputMethod.SetPreferredImeState(editor,InputMethodState.Off);
+   InputMethod.SetPreferredImeConversionMode(editor,ImeConversionModeValues.Alphanumeric);
+   TextCompositionManager.AddPreviewTextInputStartHandler(editor,delegate {composing=true;});
+   TextCompositionManager.AddPreviewTextInputHandler(editor,delegate {composing=false;});
    Loaded+=delegate {
     overlay=new SelectionOverlay(editor,this);
     AdornerLayer.GetAdornerLayer(editor).Add(overlay); editor.Focus(); Refresh();
    };
+   if(Live) {
+    Loaded+=delegate {
+     if(File.Exists(draftPath) && MessageBox.Show(this,"发现该选区的恢复草稿，是否恢复？","恢复编辑",MessageBoxButton.YesNo)==MessageBoxResult.Yes)editor.Text=File.ReadAllText(draftPath);
+    };
+    draftTimer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(2)};
+    draftTimer.Tick+=delegate {if(editor.Text!=source)PersistDraft();};draftTimer.Start();
+    exchange=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromMilliseconds(150)};
+    exchange.Tick+=delegate {
+     string reply=Path.Combine(folder,"reply.txt");if(!waiting||!File.Exists(reply))return;
+     string text;try{text=File.ReadAllText(reply);if(text.Length==0)return;File.Delete(reply);}catch(IOException){return;}
+     waiting=false;editor.IsReadOnly=false;sent=text=="SENT";
+     completed.Visibility=sent?Visibility.Visible:Visibility.Collapsed;
+     status.Text=sent?"已发送，请检查 Kedit 内容；确认正确后再关闭。":text;
+     if(!sent){Activate();editor.Focus();}
+    };exchange.Start();
+    Closed+=delegate {exchange.Stop();draftTimer.Stop();};
+   }
    editor.TextChanged+=delegate {
     if(!changing) {
      var state=Capture(); state.Text=previous; state.Start=Math.Min(state.Start,previous.Length); state.Length=0;
      undo.Push(state); redo.Clear(); rectangle=false;
     }
+    sent=false;if(completed!=null)completed.Visibility=Visibility.Collapsed;
     previous=editor.Text; Refresh();
    };
    editor.SelectionChanged+=delegate { Refresh(); };
@@ -218,10 +265,12 @@ namespace Kedit.Console {
    rectangle=false;Refresh();
   }
   void OnKey(object sender,KeyEventArgs e) {
-   Key key=e.Key==Key.System?e.SystemKey:e.Key;
+   Key key=e.Key==Key.ImeProcessed?e.ImeProcessedKey:(e.Key==Key.System?e.SystemKey:e.Key);
+   if(key==Key.Escape && (composing || e.Key==Key.ImeProcessed)) {composing=false;return;}
    if(key==Key.Escape && rectangle) {
     ExitRectangle();e.Handled=true;return;
    }
+   if(key==Key.Escape){e.Handled=true;if(!e.IsRepeat)Close();return;}
    bool ctrl=(Keyboard.Modifiers&ModifierKeys.Control)!=0;
    if(ctrl&&key==Key.Enter) { Save(); e.Handled=true; return; }
    if(!editor.IsKeyboardFocusWithin)return;
@@ -309,13 +358,33 @@ namespace Kedit.Console {
    if(overlay!=null)overlay.InvalidateVisual();
    status.Text=rectangle?"列选区："+(Math.Min(ar,br)+1)+"～"+(Math.Max(ar,br)+1)+" 行 · "+(Math.Abs(ac-bc)==0?"同时插入":"替换 "+Math.Abs(ac-bc)+" 列"):"普通编辑 · Enter 换行 · Ctrl+Z 撤销";
   }
+  bool PersistDraft() {
+   try {Directory.CreateDirectory(Path.GetDirectoryName(draftPath));string tmp=draftPath+".tmp";File.WriteAllText(tmp,editor.Text,new UTF8Encoding(false));if(File.Exists(draftPath))File.Replace(tmp,draftPath,null);else File.Move(tmp,draftPath);return true;}
+   catch(Exception ex){status.Text="草稿保存失败："+ex.Message;return false;}
+  }
+  bool ConfirmExit() {
+   if(File.Exists(preferencePath))return true;
+   var dialog=new Window {Title="退出列编辑",Owner=this,Width=440,Height=210,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Background,Foreground=Foreground};
+   var panel=new StackPanel {Margin=new Thickness(18)};dialog.Content=panel;
+   panel.Children.Add(new TextBlock {Text="是否退出？编辑内容会保留为恢复草稿。\n空格确认退出，Esc 返回编辑。",Margin=new Thickness(0,0,0,16)});
+   var remember=new CheckBox {Content="不再提示（以后直接退出并保留草稿）",Foreground=Foreground};panel.Children.Add(remember);
+   var yes=new Button {Content="退出",Margin=new Thickness(0,16,0,0)};panel.Children.Add(yes);
+   Action accept=delegate {if(remember.IsChecked==true){Directory.CreateDirectory(Path.GetDirectoryName(preferencePath));File.WriteAllText(preferencePath,"1");}dialog.DialogResult=true;};
+   yes.Click+=delegate {accept();};
+   dialog.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Space && !e.IsRepeat && !remember.IsKeyboardFocused){e.Handled=true;accept();}else if(e.Key==Key.Escape){e.Handled=true;dialog.DialogResult=false;}};
+   return dialog.ShowDialog()==true;
+  }
   void Save() {
+   if(waiting)return;
+
    try {
+    if(Live && !PersistDraft())return;
     if(File.Exists(Path.Combine(folder,"accepted")))File.Delete(Path.Combine(folder,"accepted"));
     File.WriteAllText(Path.Combine(folder,"result.txt"),editor.Text,new UTF8Encoding(false));
     File.WriteAllText(Path.Combine(folder,"tab.txt"),TabSize.ToString());
     File.WriteAllText(Path.Combine(folder,"accepted"),editor.Text==source?"0":"1");
-    Close();
+    if(Live){waiting=true;editor.IsReadOnly=true;completed.Visibility=Visibility.Collapsed;status.Text="正在请求写回；请勿操作原选区。";}
+    else {allowClose=true;Close();}
    } catch(Exception ex) { MessageBox.Show(this,"保存编辑结果失败："+ex.Message,"列编辑"); }
   }
   sealed class SelectionOverlay : Adorner {

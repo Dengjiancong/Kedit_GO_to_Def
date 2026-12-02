@@ -1034,7 +1034,7 @@ return
 
 ColumnFillStart() {
     global
-    local saved, picked, count, owner, source, result, changed, folder, helper, helperDir, exitCode
+    local saved, picked, count, owner, source, result, changed, folder, helper, helperDir, exitCode, editorPid, writeError
     owner := WinExist("A")
     if !WinActive("ahk_exe kedit.exe")
         return
@@ -1082,44 +1082,50 @@ ColumnFillStart() {
         if !FileExist(helper)
             throw Exception("请先构建新版中控程序")
         Clipboard := saved
-        RunWait, "%helper%" --column-fill "%folder%",, UseErrorLevel
+        FileOpen(folder . "\live", "w").Close()
+        Run, "%helper%" --column-fill "%folder%",, UseErrorLevel, editorPid
         if (ErrorLevel = "ERROR")
             throw Exception("无法打开列编辑窗口")
-        if (ErrorLevel != 0)
-            throw Exception("列编辑器异常退出（" . ErrorLevel . "）")
-        if !FileExist(folder . "\accepted")
-            return
-        result := FileOpen(folder . "\result.txt", "r", "UTF-8").Read()
-        CFTab := FileOpen(folder . "\tab.txt", "r", "UTF-8").Read()
-        changed := FileOpen(folder . "\accepted", "r", "UTF-8").Read()
-        ; Restore only the original editor; verify its selection before replacing it.
-        if !WinExist("ahk_id " . owner)
-            throw Exception("原 Kedit 窗口已关闭")
-        WinActivate, ahk_id %owner%
-        WinWaitActive, ahk_id %owner%,, 1
-        if ErrorLevel
-            throw Exception("无法返回原 Kedit 窗口")
-        Clipboard := ""
-        SendInput, ^c
-        ClipWait, 1
-        if (ErrorLevel || !(Clipboard == source))
-            throw Exception("原选区已改变，请重新选择后再试")
-        if !changed {
-            ShowOSD("编辑内容未改变")
-            return
+        Loop {
+            Process, Exist, %editorPid%
+            if !ErrorLevel
+                break
+            if !FileExist(folder . "\accepted") {
+                Sleep, 100
+                continue
+            }
+            FileDelete, % folder . "\accepted"
+            try {
+                result := FileOpen(folder . "\result.txt", "r", "UTF-8").Read()
+                if !WinExist("ahk_id " . owner)
+                    throw Exception("原 Kedit 窗口已关闭；编辑内容已保留")
+                WinActivate, ahk_id %owner%
+                WinWaitActive, ahk_id %owner%,, 3
+                if ErrorLevel
+                    throw Exception("无法返回原 Kedit 窗口")
+                Clipboard := ""
+                SendInput, ^c
+                ClipWait, 5
+                if (ErrorLevel || !(Clipboard == source))
+                    throw Exception("原选区已改变或无法读取，未写回；请恢复原选区后重试")
+                if !WinActive("ahk_id " . owner)
+                    throw Exception("焦点已改变，未写回")
+                if (result = "") {
+                    SendInput, {Delete}
+                } else {
+                    Clipboard := result
+                    ClipWait, 5
+                    if ErrorLevel
+                        throw Exception("剪贴板尚未就绪，未写回")
+                    SendInput, ^v
+                }
+                ; Keep clipboard intact until the user verifies the destination.
+                FileOpen(folder . "\reply.tmp", "w", "UTF-8-RAW").Write("SENT")
+            } catch writeError {
+                FileOpen(folder . "\reply.tmp", "w", "UTF-8-RAW").Write(writeError.Message)
+            }
+            FileMove, % folder . "\reply.tmp", % folder . "\reply.txt", 1
         }
-        if !WinActive("ahk_id " . owner)
-            throw Exception("焦点已改变，未执行插入")
-        if (result = "") {
-            ; Pasting an empty clipboard does not reliably delete an editor selection.
-            SendInput, {Delete}
-        } else {
-            Clipboard := result
-            SendInput, ^v
-        }
-        Sleep, 200
-        IniWrite, %CFTab%, %IniFile%, ColumnFill, TabSize
-        ShowOSD("✔ 已写回列编辑结果")
     } finally {
         if (folder != "" && InStr(folder, A_Temp . "\Kedit-ColumnFill-") = 1)
             FileRemoveDir, %folder%, 1

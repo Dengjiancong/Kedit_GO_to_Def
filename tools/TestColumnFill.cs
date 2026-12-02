@@ -118,6 +118,25 @@ class TestColumnFill{
  var invalid=new ColumnFillWindow(args[0],Path.Combine(args[0],"window-size.txt"));invalid.Show();invalid.UpdateLayout();
  Check(invalid.ActualWidth>=invalid.MinWidth && !double.IsNaN(invalid.ActualWidth),"invalid saved size fallback");
  invalid.Close();
+ // The live protocol must retain a large edit until explicit user acknowledgement.
+ var liveDir=Path.Combine(args[0],"live-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(liveDir);
+ File.WriteAllText(Path.Combine(liveDir,"source.txt"),"original\r\nselection");File.WriteAllText(Path.Combine(liveDir,"live"),"");
+ var live=new ColumnFillWindow(liveDir,Path.Combine(liveDir,"size.txt"));live.Show();
+ var le=(System.Windows.Controls.TextBox)t.GetField("editor",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(live);
+ le.Text=new string('x',500000)+"\r\nend";
+ t.GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(live,null);
+ Check(live.IsVisible && le.IsReadOnly,"live submit retains editor");
+ Check(File.ReadAllText(Path.Combine(liveDir,"result.txt"))==le.Text,"large payload intact");
+ var draft=(string)t.GetField("draftPath",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(live);
+ Check(File.ReadAllText(draft)==le.Text,"durable draft before writeback");
+ File.WriteAllText(Path.Combine(liveDir,"reply.txt"),"Selection changed");
+ var until=DateTime.UtcNow.AddSeconds(1);while(DateTime.UtcNow<until){app.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));System.Threading.Thread.Sleep(20);}
+ Check(live.IsVisible && !le.IsReadOnly,"failure retains editable content");
+ t.GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(live,null);
+ File.WriteAllText(Path.Combine(liveDir,"reply.txt"),"SENT");
+ until=DateTime.UtcNow.AddSeconds(1);while(DateTime.UtcNow<until){app.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));System.Threading.Thread.Sleep(20);}
+ Check(live.IsVisible,"sending is not proof of successful writeback");
+ t.GetField("allowClose",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(live,true);live.Close();
  Console.WriteLine("PASS: rectangle edits, movement/extension, scrolling, Escape routing, size persistence, invalid settings, writeback");
  }catch(Exception e){Console.WriteLine(e);Environment.ExitCode=1;}}
 }
