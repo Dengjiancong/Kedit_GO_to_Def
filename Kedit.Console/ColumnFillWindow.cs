@@ -13,13 +13,16 @@ namespace Kedit.Console {
  internal sealed class ColumnFillWindow : Window {
   readonly string folder, source, sizeSettings;
   string draftPath, preferencePath;
-  bool allowClose, composing, waiting, sent;
+  bool allowClose, composing, waiting, sent, initialImeAdjusted;
   System.Windows.Threading.DispatcherTimer exchange, draftTimer;
   Button completed;
   bool Live { get { return File.Exists(Path.Combine(folder,"live")); } }
 
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
+  [System.Runtime.InteropServices.DllImport("imm32.dll")] static extern IntPtr ImmGetContext(IntPtr hwnd);
+  [System.Runtime.InteropServices.DllImport("imm32.dll")] static extern bool ImmSetOpenStatus(IntPtr context,bool open);
+  [System.Runtime.InteropServices.DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr hwnd,IntPtr context);
   readonly TextBox editor = new TextBox();
   readonly TextBlock status = new TextBlock();
   readonly CheckBox skip = new CheckBox { Content="列编辑跳过空白行", Foreground=Brushes.WhiteSmoke };
@@ -110,6 +113,19 @@ namespace Kedit.Console {
    var decorator=new AdornerDecorator { Child=editor }; root.Children.Add(decorator);
    InputMethod.SetPreferredImeState(editor,InputMethodState.Off);
    InputMethod.SetPreferredImeConversionMode(editor,ImeConversionModeValues.Alphanumeric);
+   editor.GotKeyboardFocus+=delegate {
+    if(initialImeAdjusted)return;
+    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(delegate {
+     if(initialImeAdjusted || !editor.IsKeyboardFocusWithin)return;
+     initialImeAdjusted=true;
+     InputMethod.Current.ImeState=InputMethodState.Off;
+     var sourceWindow=PresentationSource.FromVisual(editor) as System.Windows.Interop.HwndSource;
+     if(sourceWindow==null)return;
+     IntPtr hwnd=sourceWindow.Handle, context=ImmGetContext(hwnd);
+     if(context==IntPtr.Zero)return;
+     try {ImmSetOpenStatus(context,false);} finally {ImmReleaseContext(hwnd,context);}
+    }));
+   };
    TextCompositionManager.AddPreviewTextInputStartHandler(editor,delegate {composing=true;});
    TextCompositionManager.AddPreviewTextInputHandler(editor,delegate {composing=false;});
    Loaded+=delegate {
