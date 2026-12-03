@@ -1,5 +1,5 @@
-﻿;@Ahk2Exe-SetVersion 19.0.0.104
-;@Ahk2Exe-SetProductVersion v19.00-Amiya.v104
+﻿;@Ahk2Exe-SetVersion 19.0.0.117
+;@Ahk2Exe-SetProductVersion v19.00-Amiya.v117
 ;; =======================================================
 ;; 【核心修复】强制脚本以管理员身份运行 (放在脚本最顶部)
 ;; =======================================================
@@ -24,7 +24,7 @@
 #NoEnv
 SendMode Input
 SetWorkingDir %A_ScriptDir%
-Global CurrentVersion := "v19.00-Amiya.v104"
+Global CurrentVersion := "v19.00-Amiya.v117"
 
 ; 定义配置文件路径
 IniFile := A_ScriptDir . "\Kedit_Settings.ini"
@@ -57,6 +57,7 @@ IniRead, Key_VS_Redo, %IniFile%, Hotkeys, VS_Redo, ^y
 
 ; --- Kedit以外的快捷键设置
 IniRead, Key_RunPy,      %IniFile%, Hotkeys, RunPy,      F8
+IniRead, Key_SafeRobocopy, %IniFile%, Hotkeys, SafeRobocopy, ^+v
 IniRead, Key_CtrlQ,      %IniFile%, Hotkeys, CtrlQ,      ^q
 IniRead, Path_QuickOpen, %IniFile%, Settings, QuickPath, Z:\misc\testing\ATE\K2
 
@@ -121,6 +122,7 @@ AddKeditMenu("VS_Redo", "设置: VS 重做 (默认Ctrl+Y)")
 ; --- Kedit 以外的设置入口
 Menu, Tray, Add  ; 分隔线
 Menu, Tray, Add, 设置: 默认 F8 (运行Py脚本), SetKey_RunPy
+AddKeditMenu("SafeRobocopy", "设置: 安全批量复制 (默认 Ctrl+Shift+V)")
 Menu, Tray, Add, 设置: 快速打开路径/目标 (键位与路径), SetQuickOpen_All
 Menu, Tray, Add, Pause：屏蔽/恢复快捷键, ToggleManagedHotkeys
 
@@ -298,6 +300,7 @@ RestoreDefaults:
     Hotkey, IfWinActive, ahk_class CabinetWClass
     try {
         SetCompatibleHotkey(Key_RunPy, "", "Off")
+        SetCompatibleHotkey(Key_SafeRobocopy, "", "Off")
     }
 
     Hotkey, IfWinActive, ahk_exe devenv.exe
@@ -317,6 +320,7 @@ RestoreDefaults:
     Key_ColumnInsert := "!i"      ; [新增代码]
     Key_SmartClick := "~MButton"
     Key_RunPy      := "F8"
+    Key_SafeRobocopy := "^+v"
     Key_ToggleComment := "^/"  ; <--- 恢复默认值
     Key_SpacesToTabs := "^\"
     SetLocateContext()
@@ -342,6 +346,7 @@ RestoreDefaults:
     IniWrite, %Key_ColumnInsert%, %IniFile%, Hotkeys, ColumnInsert ; [新增代码]
     IniWrite, %Key_SmartClick%, %IniFile%, Hotkeys, SmartClick
     IniWrite, %Key_RunPy%,      %IniFile%, Hotkeys, RunPy
+    IniWrite, %Key_SafeRobocopy%, %IniFile%, Hotkeys, SafeRobocopy
     IniWrite, %Key_ToggleComment%, %IniFile%, Hotkeys, ToggleComment ; <--- 写入 INI
     IniWrite, %Key_SpacesToTabs%, %IniFile%, Hotkeys, SpacesToTabs
     IniWrite, %Key_ClipboardLocate%, %IniFile%, Hotkeys, ClipboardLocate
@@ -1545,7 +1550,15 @@ UpdateHotkeys() {
         SetCompatibleHotkey(Key_RunPy, "Label_RunPy", HotkeyState)
     } catch e {
         StartupHotkeysOK := false
-        MsgBox, 16, 错误, 无法注册资源管理器快捷键 (%Key_RunPy%)
+        MsgBox, 16, 错误, 无法注册资源管理器运行 Python 快捷键 (%Key_RunPy%)
+    }
+    try {
+        SetCompatibleHotkey(Key_SafeRobocopy, "Label_SafeRobocopy", HotkeyState)
+        LogSafeRobocopyDiagnostic("register", "key=" . Key_SafeRobocopy . "; state=" . HotkeyState . "; context=CabinetWClass")
+    } catch e {
+        StartupHotkeysOK := false
+        LogSafeRobocopyDiagnostic("register-failed", "key=" . Key_SafeRobocopy . "; " . e.Message)
+        MsgBox, 16, 错误, % "无法注册安全批量复制快捷键 (" . Key_SafeRobocopy . ")：" . e.Message
     }
 
     ; [新增代码] Visual Studio 专用区域 (devenv.exe)
@@ -1661,6 +1674,11 @@ return
 
 SetKey_RunPy:
     ChangeHotkey("RunPy", "在资源管理器中直接运行选中脚本`n(仅对 .py 文件生效)", Key_RunPy)
+return
+
+SetKey_SafeRobocopy:
+    ConsoleKeditPage := 303
+    Gosub, OpenConsoleRoute
 return
 
 SetKey_ToggleComment:
@@ -2557,7 +2575,7 @@ RefreshKeditMenus() {
     global
     if (!IsObject(KeditMenuLabels))
         return
-    Titles := {ClipboardLocate:"剪贴板定位文件", InsertFlowNode:"FLOW 插入测试节点", RenumberBins:"FLOW Bin 递增编号", FindClipboard:"查找剪贴板内容", GoToDef:"侧后键 / Ctrl+B", ShiftF2:"侧前键 / Shift+F2", AltF:"文件中查找", CtrlW:"关闭窗口", AltA:"另存为", ColumnInsert:"列填入数据", ToggleComment:"注释 / 取消注释", SpacesToTabs:"行首空格转 Tab", SmartClick:"智能点击 / 跳转定义", VS_Peek:"VS 跳转 / 预览定义", VS_Back:"VS 回退", VS_Build:"VS 生成", VS_ToggleComment:"VS 注释 / 取消注释", VS_BookmarkToggle:"VS 建立 / 取消书签", VS_BookmarkNext:"VS 下一个书签", VS_BookmarkPrevious:"VS 上一个书签", VS_BookmarkClear:"VS 清除书签", VS_Redo:"VS 重做"}
+    Titles := {ClipboardLocate:"剪贴板定位文件", InsertFlowNode:"FLOW 插入测试节点", RenumberBins:"FLOW Bin 递增编号", FindClipboard:"查找剪贴板内容", GoToDef:"侧后键 / Ctrl+B", ShiftF2:"侧前键 / Shift+F2", AltF:"文件中查找", CtrlW:"关闭窗口", AltA:"另存为", ColumnInsert:"列填入数据", ToggleComment:"注释 / 取消注释", SpacesToTabs:"行首空格转 Tab", SmartClick:"智能点击 / 跳转定义", SafeRobocopy:"安全批量复制", VS_Peek:"VS 跳转 / 预览定义", VS_Back:"VS 回退", VS_Build:"VS 生成", VS_ToggleComment:"VS 注释 / 取消注释", VS_BookmarkToggle:"VS 建立 / 取消书签", VS_BookmarkNext:"VS 下一个书签", VS_BookmarkPrevious:"VS 上一个书签", VS_BookmarkClear:"VS 清除书签", VS_Redo:"VS 重做"}
     for Name, OldCaption in KeditMenuLabels {
         Caption := "设置: " . (Titles.HasKey(Name)?Titles[Name]:KeditMenuTitles[Name]) . " (" . Key_%Name% . ")"
         Menu, Tray, Rename, %OldCaption%, %Caption%
@@ -2617,14 +2635,14 @@ SaveFindClipboardFromConsole(NewKey) {
     return SaveKeditHotkeyFromConsole("FindClipboard", NewKey)
 }
 
-SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo") {
+SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo", QuickPath := "") {
     global
-    Labels := {ClipboardLocate:"Label_ClipboardLocate", InsertFlowNode:"Label_InsertFlowNode", RenumberBins:"Label_RenumberBins", FindClipboard:"Label_FindClipboard", GoToDef:"Label_GoToDef", ShiftF2:"Label_ShiftF2", AltF:"Label_AltF", CtrlW:"Label_CtrlW", AltA:"Label_AltA", ColumnInsert:"Label_ColumnInsert", ToggleComment:"Label_ToggleComment", SpacesToTabs:"Label_SpacesToTabs", SmartClick:"Label_SmartClick", VS_Peek:"Label_VS_DefinitionAction", VS_Back:"Label_VS_NavigateBack", VS_Build:"Label_VS_SendCtrlB", VS_ToggleComment:"Label_VS_ToggleComment", VS_BookmarkToggle:"Label_VS_BookmarkToggle", VS_BookmarkNext:"Label_VS_BookmarkNext", VS_BookmarkPrevious:"Label_VS_BookmarkPrevious", VS_BookmarkClear:"Label_VS_BookmarkClear", VS_Redo:"Label_VS_Redo"}
+    Labels := {ClipboardLocate:"Label_ClipboardLocate", InsertFlowNode:"Label_InsertFlowNode", RenumberBins:"Label_RenumberBins", FindClipboard:"Label_FindClipboard", GoToDef:"Label_GoToDef", ShiftF2:"Label_ShiftF2", AltF:"Label_AltF", CtrlW:"Label_CtrlW", AltA:"Label_AltA", ColumnInsert:"Label_ColumnInsert", ToggleComment:"Label_ToggleComment", SpacesToTabs:"Label_SpacesToTabs", SmartClick:"Label_SmartClick", RunPy:"Label_RunPy", SafeRobocopy:"Label_SafeRobocopy", CtrlQ:"Label_CtrlQ", VS_Peek:"Label_VS_DefinitionAction", VS_Back:"Label_VS_NavigateBack", VS_Build:"Label_VS_SendCtrlB", VS_ToggleComment:"Label_VS_ToggleComment", VS_BookmarkToggle:"Label_VS_BookmarkToggle", VS_BookmarkNext:"Label_VS_BookmarkNext", VS_BookmarkPrevious:"Label_VS_BookmarkPrevious", VS_BookmarkClear:"Label_VS_BookmarkClear", VS_Redo:"Label_VS_Redo"}
     if (!Labels.HasKey(KeyName))
         return 0
     TargetLabel := Labels[KeyName]
     IsVS := SubStr(KeyName,1,3) = "VS_"
-    Context := KeyName = "ClipboardLocate" ? "ClipboardLocate" : IsVS ? "ahk_exe devenv.exe" : "ahk_exe kedit.exe"
+    Context := KeyName = "ClipboardLocate" ? "ClipboardLocate" : IsVS ? "ahk_exe devenv.exe" : (KeyName = "RunPy" || KeyName = "SafeRobocopy") ? "ahk_class CabinetWClass" : KeyName = "CtrlQ" ? "" : "ahk_exe kedit.exe"
     if (DefinitionAction != "GoTo" && DefinitionAction != "Peek")
         return 2
     Critical
@@ -2634,8 +2652,15 @@ SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo") {
         return 2
     if (Identity = "reserved")
         return 3
-    for _, Name in (IsVS ? ["VS_Peek","VS_Back","VS_Build","VS_ToggleComment","VS_BookmarkToggle","VS_BookmarkNext","VS_BookmarkPrevious","VS_BookmarkClear","VS_Redo","CtrlQ"] : ["GoToDef", "ShiftF2", "AltF", "CtrlW", "AltA", "ColumnInsert", "SmartClick", "ToggleComment", "SpacesToTabs", "FindClipboard", "RenumberBins", "InsertFlowNode", "ClipboardLocate", "CtrlQ", "RunPy"]) {
-        if (Name = KeyName || (Name = "RunPy" && KeyName != "ClipboardLocate"))
+    if (KeyName = "CtrlQ" && (QuickPath = "" || InStr(QuickPath, "|") || InStr(QuickPath, "`n") || InStr(QuickPath, "`r")))
+        return 5
+    ScopeNames := IsVS ? ["VS_Peek","VS_Back","VS_Build","VS_ToggleComment","VS_BookmarkToggle","VS_BookmarkNext","VS_BookmarkPrevious","VS_BookmarkClear","VS_Redo","CtrlQ"]
+        : (KeyName = "RunPy" || KeyName = "SafeRobocopy") ? ["RunPy","SafeRobocopy","ClipboardLocate","CtrlQ"]
+        : ["GoToDef", "ShiftF2", "AltF", "CtrlW", "AltA", "ColumnInsert", "SmartClick", "ToggleComment", "SpacesToTabs", "FindClipboard", "RenumberBins", "InsertFlowNode", "ClipboardLocate", "CtrlQ"]
+    if (KeyName = "CtrlQ")
+        ScopeNames := ["GoToDef", "ShiftF2", "AltF", "CtrlW", "AltA", "ColumnInsert", "SmartClick", "ToggleComment", "SpacesToTabs", "FindClipboard", "RenumberBins", "InsertFlowNode", "ClipboardLocate", "RunPy", "SafeRobocopy", "VS_Peek", "VS_Back", "VS_Build", "VS_ToggleComment", "VS_BookmarkToggle", "VS_BookmarkNext", "VS_BookmarkPrevious", "VS_BookmarkClear", "VS_Redo"]
+    for _, Name in ScopeNames {
+        if (Name = KeyName)
             continue
         if (NormalizeConsoleHotkey(Key_%Name%) = Identity
             || ((InStr(NewKey, "*") || InStr(Key_%Name%, "*"))
@@ -2655,6 +2680,13 @@ SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo") {
         FileDelete, %PendingIni%
         return 4
     }
+    if (KeyName = "CtrlQ") {
+        IniWrite, %QuickPath%, %PendingIni%, Settings, QuickPath
+        if (ErrorLevel) {
+            FileDelete, %PendingIni%
+            return 4
+        }
+    }
     if (KeyName = "VS_Peek") {
         IniWrite, %DefinitionAction%, %PendingIni%, Settings, VSDefinitionAction
         if (ErrorLevel) {
@@ -2664,8 +2696,8 @@ SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo") {
     }
     OldContext := KeyName = "VS_Peek" && OldKey = "MButton" ? "" : Context
     NewContext := KeyName = "VS_Peek" && NewKey = "MButton" ? "" : Context
-    OldBinding := OldContext = "" ? "$MButton" : OldKey
-    NewBinding := NewContext = "" ? "$MButton" : NewKey
+    OldBinding := KeyName = "VS_Peek" && OldContext = "" ? "$MButton" : OldKey
+    NewBinding := KeyName = "VS_Peek" && NewContext = "" ? "$MButton" : NewKey
     State := HotkeysSuspended ? "Off" : "On"
     SetConsoleHotkeyContext(OldContext)
     try {
@@ -2695,6 +2727,8 @@ SaveKeditHotkeyFromConsole(KeyName, NewKey, DefinitionAction := "GoTo") {
     Key_%KeyName% := NewKey
     if (KeyName = "VS_Peek")
         VSDefinitionAction := DefinitionAction
+    if (KeyName = "CtrlQ")
+        Path_QuickOpen := QuickPath
     RefreshKeditMenus()
     return 1
 }
@@ -2715,6 +2749,8 @@ ReceiveConsoleCommand(wParam, lParam, msg, hwnd) {
         return SaveKeditHotkeyFromConsole(SaveMatch1, SaveMatch2)
     if (RegExMatch(Command, "^save_vs_hotkey\|(VS_[A-Za-z]+)\|([^|]+)\|(GoTo|Peek)$", VSMatch))
         return SaveKeditHotkeyFromConsole(VSMatch1, VSMatch2, VSMatch3)
+    if (RegExMatch(Command, "^save_other_hotkey\|(CtrlQ|RunPy|SafeRobocopy)\|([^|]+)\|(.*)$", OtherMatch))
+        return SaveKeditHotkeyFromConsole(OtherMatch1, OtherMatch2, "GoTo", OtherMatch3)
     AppendConsoleCommandLog("received: " . Command)
 
     if (RegExMatch(Command, "^set_auto_update=(0|1)$", Match)) {
@@ -3401,6 +3437,44 @@ return
 ; [新增代码] =======================================================
 ; 资源管理器 - 运行 Python 脚本逻辑
 ; =======================================================
+LogSafeRobocopyDiagnostic(Stage, Detail := "") {
+    global CurrentVersion
+    Path := A_Temp . "\Kedit-SafeRobocopy-" . DllCall("GetCurrentProcessId") . ".log"
+    FileAppend, % A_Now . " " . A_MSec . " " . CurrentVersion . " " . Stage . " " . Detail . "`n", %Path%, UTF-8
+}
+
+Label_SafeRobocopy:
+    if (SafeRobocopyBusy)
+        return
+    WinGet, ExplorerHwnd, ID, A
+    LogSafeRobocopyDiagnostic("trigger", "hwnd=" . ExplorerHwnd)
+    UsageHit("SafeRobocopy")
+    SafeRobocopyBusy := true
+    try {
+        if (A_IsCompiled) {
+            SafeCopyDir := A_Temp . "\Kedit\SafeCopy\" . CurrentVersion
+            FileCreateDir, %SafeCopyDir%
+            SafeCopyPath := SafeCopyDir . "\Kedit_SafeCopy.exe"
+            if (!FileExist(SafeCopyPath))
+                FileInstall, Kedit.SafeCopy\bin\Kedit_SafeCopy.exe, %SafeCopyPath%, 0
+        } else {
+            SafeCopyPath := A_ScriptDir . "\Kedit_SafeCopy_" . CurrentVersion . ".exe"
+        }
+        if (!FileExist(SafeCopyPath))
+            throw Exception("找不到安全批量复制程序，请先运行 Build-Kedit.cmd。")
+        LogSafeRobocopyDiagnostic("helper-ready", SafeCopyPath)
+        RunWait, "%SafeCopyPath%" --explorer-hwnd %ExplorerHwnd%,, UseErrorLevel
+        LogSafeRobocopyDiagnostic("helper-exit", "code=" . ErrorLevel)
+        if (ErrorLevel != 0)
+            MsgBox, 16, 安全批量复制, 安全批量复制窗口异常退出。请重新打开快捷键程序后再试。
+    } catch e {
+        LogSafeRobocopyDiagnostic("error", e.Message)
+        MsgBox, 16, 安全批量复制, % "启动失败：" . e.Message
+    } finally {
+        SafeRobocopyBusy := false
+    }
+return
+
 Label_RunPy:
     UsageHit("RunPy")
     ; 1. 获取选中文件路径

@@ -65,14 +65,24 @@ for _, Name in ["FindClipboard", "GoToDef", "ShiftF2", "AltF", "CtrlW", "AltA", 
     AddKeditMenu(Name, Name)
 
 Key_RunPy := "F8"
+Key_SafeRobocopy := "^+v"
 Path_QuickOpen := "Z:\fixture\original"
 IniWrite, %Path_QuickOpen%, %IniFile%, Settings, QuickPath
 AddKeditMenu("RunPy","RunPy")
+AddKeditMenu("SafeRobocopy","SafeRobocopy")
 AddKeditMenu("CtrlQ","CtrlQ")
 Hotkey, IfWinActive, ahk_class CabinetWClass
 Hotkey, F8, Label_RunPy, On
+Hotkey, ^+v, Label_SafeRobocopy, On
 Hotkey, IfWinActive
 Hotkey, ^q, Label_CtrlQ, On
+
+SetConsoleHotkeyContext(Context) {
+    if (Context = "ClipboardLocate")
+        Hotkey, IfWinActive, ahk_exe kedit.exe
+    else
+        Hotkey, IfWinActive, %Context%
+}
 
 Check(SaveKeditHotkeyFromConsole("VS_BookmarkClear", "F2") = 3, "clear bookmark detects next conflict")
 Check(SaveKeditHotkeyFromConsole("VS_BookmarkClear", "^!F9") = 1, "save clear bookmark")
@@ -118,14 +128,20 @@ IniFile := OriginalIni
 Check(SaveKeditHotkeyFromConsole("CtrlQ", "^q", "GoTo", "Z:\fixture\original") = 1, "restore global default")
 Check(SaveKeditHotkeyFromConsole("RunPy", "^b") = 1, "separate Explorer scope may reuse Kedit key")
 Check(SaveKeditHotkeyFromConsole("RunPy", "F8") = 1, "restore Python default")
+Check(SaveKeditHotkeyFromConsole("SafeRobocopy", "F8") = 3, "Robocopy conflicts with Explorer binding")
+Check(SaveKeditHotkeyFromConsole("SafeRobocopy", "^!F9") = 1, "Robocopy custom key saved")
+Check(InStr(KeditMenuLabels["SafeRobocopy"], "^!F9"), "Robocopy tray refreshed")
+Check(SaveKeditHotkeyFromConsole("SafeRobocopy", "^+v") = 1, "Robocopy default restored")
 FileAppend, PASS: F1 transaction and validation`n, result.txt
 ExitApp
 SetKey_InsertFlowNode:
 SetKey_RenumberBins:
 SetKey_CtrlQ:
 SetKey_RunPy:
+SetKey_SafeRobocopy:
 Label_CtrlQ:
 Label_RunPy:
+Label_SafeRobocopy:
 SetKey_FindClipboard:
 SetKey_GoToDef:
 SetKey_ShiftF2:
@@ -199,8 +215,10 @@ SetKey_InsertFlowNode:
 SetKey_RenumberBins:
 SetKey_CtrlQ:
 SetKey_RunPy:
+SetKey_SafeRobocopy:
 Label_CtrlQ:
 Label_RunPy:
+Label_SafeRobocopy:
 SetKey_FindClipboard:
 SetKey_GoToDef:
 SetKey_ShiftF2:

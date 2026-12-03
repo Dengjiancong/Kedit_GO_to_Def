@@ -49,6 +49,13 @@ if (Get-Process -Name $outputProcessName -ErrorAction SilentlyContinue | Where-O
 Write-Host "Building $version from $($source.Name)"
 Push-Location -LiteralPath $projectRoot
 try {
+    Write-Host 'Building Kedit.SafeCopy...'
+    $safeCopyBin = Join-Path $projectRoot 'Kedit.SafeCopy\bin'
+    $safeCopyBuild = & (Join-Path $PSScriptRoot 'Build-SafeCopy.ps1') -OutputDirectory $safeCopyBin
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $safeCopyBuild.Output -PathType Leaf)) {
+        throw 'Kedit.SafeCopy build failed; AHK package was not created.'
+    }
+    Copy-Item -LiteralPath $safeCopyBuild.Output -Destination (Join-Path $safeCopyBin 'Kedit_SafeCopy.exe') -Force
     Write-Host 'Building Kedit.Console (Release)...'
     & (Join-Path $PSScriptRoot 'Restore-PetDependencies.ps1')
     & $MsBuildPath $consoleProject '/t:Rebuild' '/p:Configuration=Release' '/v:minimal'

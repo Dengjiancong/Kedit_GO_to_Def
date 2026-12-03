@@ -118,6 +118,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-Kedit.ps1
 
 构建不会自动发布 Release。测试入口、架构和发布注意事项见 [开发与维护](https://github.com/Dengjiancong/Kedit_GO_to_Def/wiki/开发与维护)。
 
+开发阶段每完成一轮代码修改并重新打包，先将 `version.json` 的 `revision` 加一，再运行 `python tools/PrepareRelease.py --sync-version`，使 EXE 文件名和程序内版本一致。
+
+安全批量复制也可使用 `Build-SafeCopy.cmd` 单独构建。主程序的 Ctrl+Shift+V 会启动内置的 SafeCopy 界面；先在资源管理器按 Ctrl+C 复制文件或文件夹，再到目标目录按快捷键，预览后执行。`Build-Kedit.cmd` 会先构建 SafeCopy 并打包进主程序。直接运行未编译脚本时，需要先运行 `Build-SafeCopy.cmd` 生成同版本独立 EXE。
+
 ## 问题反馈
 
 欢迎在 [Issues](https://github.com/Dengjiancong/Kedit_GO_to_Def/issues) 提交问题，或在 [Discussions](https://github.com/Dengjiancong/Kedit_GO_to_Def/discussions) 交流建议。

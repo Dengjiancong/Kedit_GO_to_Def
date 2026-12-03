@@ -1,0 +1,125 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Reflection;
+using System.Collections.Generic;
+using Kedit.SafeCopy;
+class TestSafeCopy {
+ static void Check(bool okay,string name){if(!okay)throw new Exception(name);}
+ [STAThread]static void Main(string[] args){
+  Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+  Check(Program.Destination(new[]{"--explorer-hwnd","invalid"})==null,"invalid Explorer handle rejected");
+  long handle;Check(Program.TryHandle("0x51b94",out handle)&&handle==0x51b94,"hex Explorer handle");
+  string root=Path.Combine(args[0],"safe-copy-"+Guid.NewGuid().ToString("N"));
+  string source=Path.Combine(root,"source"),destination=Path.Combine(root,"destination"),target=Path.Combine(destination,"source");
+  Directory.CreateDirectory(source);Directory.CreateDirectory(target);
+  File.WriteAllText(Path.Combine(source,"new.txt"),"new");
+  File.WriteAllText(Path.Combine(source,"replace.txt"),"replacement");
+  File.WriteAllText(Path.Combine(target,"replace.txt"),"old");
+  File.WriteAllText(Path.Combine(source,"newer.txt"),"older source");
+  File.WriteAllText(Path.Combine(target,"newer.txt"),"newer target");
+  File.WriteAllText(Path.Combine(source,"newer2.txt"),"older source 2");
+  File.WriteAllText(Path.Combine(target,"newer2.txt"),"newer target 2");
+  File.WriteAllText(Path.Combine(source,"same.txt"),"same");
+  File.WriteAllText(Path.Combine(target,"same.txt"),"same");
+  File.WriteAllText(Path.Combine(source,"same-time.txt"),"SOURCE");
+  File.WriteAllText(Path.Combine(target,"same-time.txt"),"TARGET");
+  var now=DateTime.UtcNow;
+  File.SetLastWriteTimeUtc(Path.Combine(source,"replace.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(target,"replace.txt"),now.AddDays(-2));
+  File.SetLastWriteTimeUtc(Path.Combine(source,"newer.txt"),now.AddDays(-2));
+  File.SetLastWriteTimeUtc(Path.Combine(target,"newer.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(source,"newer2.txt"),now.AddDays(-2));
+  File.SetLastWriteTimeUtc(Path.Combine(target,"newer2.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(source,"same.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(target,"same.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(source,"same-time.txt"),now.AddDays(-1));
+  File.SetLastWriteTimeUtc(Path.Combine(target,"same-time.txt"),now.AddDays(-1));
+  var plan=CopyEngine.Plan(new[]{source},destination);
+  Check(plan.Count(CopyKind.New)==1&&plan.Count(CopyKind.Replace)==2&&plan.Count(CopyKind.Newer)==2&&plan.Count(CopyKind.Skip)==1,"classification");
+  var forced=plan.Entries.Single(x=>x.Source.EndsWith("same-time.txt"));Check(forced.ForceCopy,"same metadata different content classified for forced copy");
+  CopyEngine.Recheck(plan);
+  CopyEngine.SyncExclusions(plan);
+  Check(CopyEngine.Robo(plan.Jobs[0],true,true,Path.Combine(root,"preview.log"),CancellationToken.None)<8,"preview exit");
+  Check(!File.Exists(Path.Combine(target,"new.txt")),"preview wrote file");
+  Check(CopyEngine.Robo(plan.Jobs[0],false,true,Path.Combine(root,"copy.log"),CancellationToken.None)<8,"copy exit");
+  Check(File.ReadAllText(Path.Combine(target,"newer.txt"))=="newer target","newer preserved");
+  Check(File.ReadAllText(Path.Combine(target,"newer2.txt"))=="newer target 2","second newer preserved");
+  Check(File.ReadAllText(forced.Target)=="TARGET","forced file excluded from ordinary job");
+  var forceJob=new CopyJob{Source=source,Target=target};forceJob.Names.Add("same-time.txt");
+  Check(CopyEngine.Robo(forceJob,false,false,Path.Combine(root,"force.log"),CancellationToken.None,true)<8,"force copy exit");
+  Check(CopyEngine.Verify(forced,CancellationToken.None)=="成功","same metadata different content copied");
+  foreach(var entry in plan.Entries.Where(x=>x.Kind==CopyKind.New||x.Kind==CopyKind.Replace))Check(CopyEngine.Verify(entry,CancellationToken.None)=="成功","content verification");
+  var newer=plan.Entries.Single(x=>x.Source.EndsWith("newer.txt"));
+  var overrideJob=new CopyJob{Source=source,Target=target};overrideJob.Names.Add("newer.txt");
+  Check(CopyEngine.Robo(overrideJob,false,false,Path.Combine(root,"override.log"),CancellationToken.None)<8,"override exit");
+  Check(CopyEngine.Verify(newer,CancellationToken.None)=="成功","selected override verification");
+  var again=CopyEngine.Plan(new[]{source},destination);
+  File.AppendAllText(Path.Combine(target,"same.txt"),"changed");
+  bool stopped=false;try{CopyEngine.Recheck(again);}catch(IOException){stopped=true;}
+  Check(stopped,"changed target rejected");
+  var manifest=CopyEngine.Plan(new[]{source},destination);
+  File.Delete(Path.Combine(source,"new.txt"));File.WriteAllText(Path.Combine(source,"other.txt"),"other");
+  stopped=false;try{CopyEngine.Recheck(manifest);}catch(IOException){stopped=true;}
+  Check(stopped,"same count changed source manifest rejected");
+  var collision=CopyEngine.Plan(new[]{source},destination);
+  Directory.CreateDirectory(Path.Combine(target,"other.txt"));
+  stopped=false;try{CopyEngine.Recheck(collision);}catch(IOException){stopped=true;}
+  Check(stopped,"new target path became directory rejected");
+  Directory.Delete(Path.Combine(target,"other.txt"));
+  var uiPlan=CopyEngine.Plan(new[]{source},destination);
+  Application.EnableVisualStyles();
+  using(var form=new MainForm(null))using(var bitmap=new Bitmap(1040,700)){
+   form.Show();Application.DoEvents();
+   var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+   typeof(MainForm).GetField("plan",flags).SetValue(form,uiPlan);
+   typeof(MainForm).GetMethod("DisplayPlan",flags).Invoke(form,null);
+   var grid=(DataGridView)typeof(MainForm).GetField("grid",flags).GetValue(form);
+   Check(grid.Columns["Cover"].HeaderText=="本次复制","copy column caption");
+   Check(grid.Rows.Cast<DataGridViewRow>().Where(x=>((CopyEntry)x.Tag).Kind!=CopyKind.Newer).All(x=>Convert.ToBoolean(x.Cells["Cover"].Value)&&x.Cells["Cover"].ReadOnly),"automatic copy items checked and locked");
+   Check(grid.Rows.Cast<DataGridViewRow>().Where(x=>((CopyEntry)x.Tag).Kind==CopyKind.Newer).All(x=>!Convert.ToBoolean(x.Cells["Cover"].Value)&&!x.Cells["Cover"].ReadOnly),"newer items unchecked and selectable");
+   var selectAll=(CheckBox)typeof(MainForm).GetField("allNewer",flags).GetValue(form);
+   var executeButton=(Button)typeof(MainForm).GetField("execute",flags).GetValue(form);
+   var summaryLabel=(RichTextBox)typeof(MainForm).GetField("summary",flags).GetValue(form);
+   int automatic=uiPlan.Count(CopyKind.New)+uiPlan.Count(CopyKind.Replace),newerCount=uiPlan.Count(CopyKind.Newer);
+   Check(executeButton.Text=="开始复制 "+automatic+" 个文件"&&summaryLabel.Text.Contains("保留较新 "+newerCount+" 个"),"initial copy summary");
+   int firstNumber=summaryLabel.Text.IndexOfAny("0123456789".ToCharArray());summaryLabel.Select(firstNumber,1);
+   Check(summaryLabel.SelectionColor==Color.Firebrick,"summary numbers red");
+   var spinner=(BusySpinner)typeof(MainForm).GetField("spinner",flags).GetValue(form);
+   var overlay=(Panel)typeof(MainForm).GetField("previewOverlay",flags).GetValue(form);
+   typeof(MainForm).GetMethod("CenterPreviewOverlay",flags).Invoke(form,null);
+   overlay.Visible=true;spinner.Start();Check(spinner.Visible,"preview spinner visible");
+   Check(Math.Abs((overlay.Left+overlay.Width/2)-grid.ClientSize.Width/2)<=2,"preview overlay horizontally centered");
+   int contentMiddle=grid.ColumnHeadersHeight+(grid.ClientSize.Height-grid.ColumnHeadersHeight)/2;
+   Check(Math.Abs((overlay.Top+overlay.Height/2)-contentMiddle)<=2,"preview overlay vertically centered");
+   spinner.Stop();overlay.Visible=false;Check(!spinner.Visible,"preview spinner hidden");
+   selectAll.Checked=true;
+   Check(uiPlan.Entries.Where(x=>x.Kind==CopyKind.Newer).All(x=>x.Checked),"select all newer files");
+   Check(executeButton.Text=="开始复制 "+(automatic+newerCount)+" 个文件"&&summaryLabel.Text.Contains("保留较新 0 个"),"selected copy summary");
+   selectAll.Checked=false;
+   Check(uiPlan.Entries.Where(x=>x.Kind==CopyKind.Newer).All(x=>!x.Checked),"clear all newer files");
+   var compareEntry=uiPlan.Entries.Single(x=>x.Source.EndsWith("newer2.txt"));
+   var compared=(HashSet<CopyEntry>)typeof(MainForm).GetField("compared",flags).GetValue(form);
+   compared.Add(compareEntry);
+   File.WriteAllText(compareEntry.Target,File.ReadAllText(compareEntry.Source));
+   File.SetLastWriteTimeUtc(compareEntry.Target,now.AddHours(-1));
+   var refresh=(System.Threading.Tasks.Task)typeof(MainForm).GetMethod("RefreshComparedFiles",flags).Invoke(form,null);
+   var timeout=DateTime.UtcNow.AddSeconds(10);
+   while(!refresh.IsCompleted&&DateTime.UtcNow<timeout){Application.DoEvents();Thread.Sleep(10);}
+   Check(refresh.IsCompleted&&refresh.Exception==null,"automatic comparison refresh");
+   Check(compareEntry.Kind==CopyKind.Skip&&compareEntry.SuppressCopy,"equal content removed from copy list");
+   CopyEngine.SyncExclusions(uiPlan);
+   Check(uiPlan.Jobs.Any(x=>x.Excluded.Contains(compareEntry.Source)),"equal content excluded from robocopy");
+   var savedTime=File.GetLastWriteTimeUtc(compareEntry.Target);
+   Check(CopyEngine.Robo(uiPlan.Jobs[0],false,true,Path.Combine(root,"refresh-copy.log"),CancellationToken.None)<8,"copy after refresh");
+   Check(File.GetLastWriteTimeUtc(compareEntry.Target)==savedTime,"equal target kept after refresh");
+   ((TextBox)typeof(MainForm).GetField("destination",flags).GetValue(form)).Text=Path.Combine(root,"different-destination");
+   Check(typeof(MainForm).GetField("plan",flags).GetValue(form)==null,"destination change invalidates preview");
+   form.DrawToBitmap(bitmap,new Rectangle(0,0,1040,700));bitmap.Save(Path.Combine(root,"window.png"));form.Close();
+  }
+  Console.WriteLine("PASS: preview, copy, newer protection, select all, automatic refresh, snapshot invalidation, forced copy, manifest change rejection");
+ }
+}

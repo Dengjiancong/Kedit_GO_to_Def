@@ -26,7 +26,7 @@ namespace Kedit.Console {
             var all=new List<UsageChoice>();
             foreach(var item in keditShortcuts)all.Add(new UsageChoice{Id=item.Id,Name=item.Title,Category="Kedit",Key=item.Default});
             foreach(var item in vsShortcuts)all.Add(new UsageChoice{Id=item.Id,Name="VS · "+item.Title,Category="Visual Studio",Key=item.Default});
-            all.Add(new UsageChoice{Id="CtrlQ",Name="快速打开路径",Category="其他",Key="^q"});all.Add(new UsageChoice{Id="RunPy",Name="运行 Python 文件",Category="其他",Key="F8"});all.Add(new UsageChoice{Id="Pause",Name="暂停 / 恢复快捷键",Category="其他",Key="Pause"});return all;
+            all.Add(new UsageChoice{Id="CtrlQ",Name="快速打开路径",Category="其他",Key="^q"});all.Add(new UsageChoice{Id="RunPy",Name="运行 Python 文件",Category="其他",Key="F8"});all.Add(new UsageChoice{Id="SafeRobocopy",Name="安全批量复制",Category="其他",Key="^+v"});all.Add(new UsageChoice{Id="Pause",Name="暂停 / 恢复快捷键",Category="其他",Key="Pause"});return all;
         }
         void ShowUsage(){
             usageAnimatePending=true;home=false;title.Text="使用统计";title.FontSize=23;currentMediaPage="usage";LoadPageMedia("");

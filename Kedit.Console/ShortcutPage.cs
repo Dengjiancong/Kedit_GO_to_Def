@@ -40,7 +40,8 @@ namespace Kedit.Console {
         };
         static readonly KeditShortcut[] otherShortcuts={
             new KeditShortcut("CtrlQ","快速打开路径","^q","打开指定文件或文件夹；网络路径不要求保存时在线。","quick-open","↗"),
-            new KeditShortcut("RunPy","运行 Python 文件","F8","在资源管理器中选中 .py 文件后运行，沿用系统的 Python 环境。","run-python","Py")
+            new KeditShortcut("RunPy","运行 Python 文件","F8","在资源管理器中选中 .py 文件后运行，沿用系统的 Python 环境。","run-python","Py"),
+            new KeditShortcut("SafeRobocopy","安全批量复制","^+v","在资源管理器中复制文件后，到目标文件夹启动预演；目标较新时默认跳过，二次确认才覆盖。不会删除或移动目标文件。","safe-robocopy","⇉")
         };
         bool otherPage;TextBox otherTarget;string savedQuickPath="";
         bool vsPage;
@@ -174,6 +175,7 @@ namespace Kedit.Console {
                 OpenRoute(301,IntPtr.Zero);if(!otherPage||otherTarget==null)throw new Exception("Quick-open page missing");otherTarget.Text=@"Z:\离线共享\带 空格";key.Text="^!F11";SaveShortcut();if(dirty||savedQuickPath!=otherTarget.Text||ReadShortcut()!="^!F11")throw new Exception("Other save: "+status.Text);UpdateLayout();Capture(Path.Combine(output,"other-quick-open.png"));
                 otherTarget.Text="";SaveShortcut();if(!dirty)throw new Exception("Empty path accepted");otherTarget.Text=savedQuickPath;key.Text="^q";SaveShortcut();if(dirty)throw new Exception("Other restore: "+status.Text);
                 OpenRoute(302,IntPtr.Zero);key.Text="^!F10";SaveShortcut();if(dirty||ReadShortcut()!="^!F10")throw new Exception("Python save: "+status.Text);key.Text="F8";SaveShortcut();UpdateLayout();Capture(Path.Combine(output,"other-python.png"));if(dirty)throw new Exception("Python restore: "+status.Text);
+                OpenRoute(303,IntPtr.Zero);key.Text="^!F9";SaveShortcut();if(dirty||ReadShortcut()!="^!F9")throw new Exception("Robocopy save: "+status.Text);key.Text="^+v";SaveShortcut();UpdateLayout();Capture(Path.Combine(output,"other-robocopy.png"));if(dirty)throw new Exception("Robocopy restore: "+status.Text);
                 if(TileKey("首页")==TileKey("其他")||!tiles.ContainsKey("首页"))throw new Exception("Home icon not independent");
                 OpenRoute(101,IntPtr.Zero);if(definitionChoice.SelectedIndex!=1)throw new Exception("VS definition action not persisted");UpdateLayout();Capture(Path.Combine(output,"vs-page.png"));
                 for(int i=0;i<petSections.Length;i++){petSection=i;Navigate("桌宠OSD");UpdateLayout();if(settingsToggle.Visibility!=Visibility.Visible)throw new Exception("pet collapse button missing");Capture(Path.Combine(output,"pet-section-"+i+".png"));}

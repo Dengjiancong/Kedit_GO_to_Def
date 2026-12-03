@@ -13,9 +13,14 @@
 !/MSTSC_Monitor.exe
 !/亚托莉猫猫Meme.gif
 !/Build-Kedit.cmd
+!/Build-SafeCopy.cmd
 !/AHK+C# WPF中控方案.md
 !/Kedit.Console/
 !/Kedit.Console/**
+!/Kedit.SafeCopy/
+!/Kedit.SafeCopy/**
+/Kedit.SafeCopy/bin/
+/Kedit.SafeCopy/obj/
 /Kedit.Console/bin/
 /Kedit.Console/obj/
 !/Live2D桌宠实施方案.md
@@ -41,6 +46,10 @@
 
 # Python maintenance tool bytecode
 /tools/__pycache__/
+
+# Superseded PowerShell SafeCopy prototype kept only in local workspaces.
+/tools/Safe-Robocopy.ps1
+/tools/Test-SafeRobocopy.ps1
 
 !/version.json
 !/准备正式发布包.cmd
