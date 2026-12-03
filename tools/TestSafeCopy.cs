@@ -16,6 +16,10 @@ class TestSafeCopy {
   string root=Path.Combine(args[0],"safe-copy-"+Guid.NewGuid().ToString("N"));
   string source=Path.Combine(root,"source"),destination=Path.Combine(root,"destination"),target=Path.Combine(destination,"source");
   Directory.CreateDirectory(source);Directory.CreateDirectory(target);
+  string logFixture=Path.Combine(root,"logs");Directory.CreateDirectory(logFixture);
+  for(int i=0;i<7;i++){string path=Path.Combine(logFixture,i+".log");File.WriteAllText(path,"old");File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddMinutes(i-10));}
+  CopyEngine.PruneLogs(logFixture,4);Check(Directory.GetFiles(logFixture,"*.log").Length==4,"log retention");
+  Check(CopyEngine.NewLog("run","preview",0)==CopyEngine.NewLog("run","copy",8),"one log per run");
   File.WriteAllText(Path.Combine(source,"new.txt"),"new");
   File.WriteAllText(Path.Combine(source,"replace.txt"),"replacement");
   File.WriteAllText(Path.Combine(target,"replace.txt"),"old");
@@ -44,6 +48,8 @@ class TestSafeCopy {
   CopyEngine.Recheck(plan);
   CopyEngine.SyncExclusions(plan);
   Check(CopyEngine.Robo(plan.Jobs[0],true,true,Path.Combine(root,"preview.log"),CancellationToken.None)<8,"preview exit");
+  long firstLogLength=new FileInfo(Path.Combine(root,"preview.log")).Length;
+  Check(CopyEngine.Robo(plan.Jobs[0],true,true,Path.Combine(root,"preview.log"),CancellationToken.None)<8&&new FileInfo(Path.Combine(root,"preview.log")).Length>firstLogLength,"robocopy log append");
   Check(!File.Exists(Path.Combine(target,"new.txt")),"preview wrote file");
   Check(CopyEngine.Robo(plan.Jobs[0],false,true,Path.Combine(root,"copy.log"),CancellationToken.None)<8,"copy exit");
   Check(File.ReadAllText(Path.Combine(target,"newer.txt"))=="newer target","newer preserved");
@@ -78,6 +84,8 @@ class TestSafeCopy {
    typeof(MainForm).GetField("plan",flags).SetValue(form,uiPlan);
    typeof(MainForm).GetMethod("DisplayPlan",flags).Invoke(form,null);
    var grid=(DataGridView)typeof(MainForm).GetField("grid",flags).GetValue(form);
+   var previewButton=(Button)typeof(MainForm).GetField("preview",flags).GetValue(form);
+   Check(previewButton.Text=="重新比对"&&grid.Height>=400,"compact layout and compare caption");
    Check(grid.Columns["Cover"].HeaderText=="本次复制","copy column caption");
    Check(grid.Rows.Cast<DataGridViewRow>().Where(x=>((CopyEntry)x.Tag).Kind!=CopyKind.Newer).All(x=>Convert.ToBoolean(x.Cells["Cover"].Value)&&x.Cells["Cover"].ReadOnly),"automatic copy items checked and locked");
    Check(grid.Rows.Cast<DataGridViewRow>().Where(x=>((CopyEntry)x.Tag).Kind==CopyKind.Newer).All(x=>!Convert.ToBoolean(x.Cells["Cover"].Value)&&!x.Cells["Cover"].ReadOnly),"newer items unchecked and selectable");

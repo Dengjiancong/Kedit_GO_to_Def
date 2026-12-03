@@ -171,7 +171,7 @@ namespace Kedit.SafeCopy {
    foreach(string name in job.Names)args+=" "+Q(name);
    if(job.Folder)args+=" /E";
    if(job.Excluded.Count>0){args+=" /XF";foreach(string path in job.Excluded)args+=" "+Q(path);}
-   args+=" /XJ /R:1 /W:1 /MT:16 /COPY:DAT /DCOPY:DA /NP /UNILOG:"+Q(log);
+   args+=" /XJ /R:1 /W:1 /MT:16 /COPY:DAT /DCOPY:DA /NP /UNILOG+:"+Q(log);
    if(older)args+=" /XO";
    if(force)args+=" /IS /IT";
    if(preview)args+=" /L";
@@ -184,7 +184,8 @@ namespace Kedit.SafeCopy {
     }
    }
   }
-  internal static string NewLog(string run,string phase,int index) { Directory.CreateDirectory(LogDirectory);return Path.Combine(LogDirectory,run+"-"+phase+"-"+index+".log"); }
+  internal static string NewLog(string run,string phase,int index) { Directory.CreateDirectory(LogDirectory);return Path.Combine(LogDirectory,run+".log"); }
+  internal static void PruneLogs(string directory,int keep) { Directory.CreateDirectory(directory);foreach(var file in new DirectoryInfo(directory).GetFiles("*.log").OrderByDescending(f=>f.LastWriteTimeUtc).Skip(keep)){try{file.Delete();}catch(IOException){}catch(UnauthorizedAccessException){}} }
   internal static string Hash(string path,CancellationToken token) {
    token.ThrowIfCancellationRequested();using(var sha=SHA256.Create())using(var file=File.OpenRead(path))return Convert.ToBase64String(sha.ComputeHash(file));
   }
@@ -222,7 +223,7 @@ namespace Kedit.SafeCopy {
   internal MainForm(string initialDestination) {
    Text="Kedit 安全批量复制";Width=1040;Height=700;MinimumSize=new Size(760,500);StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Microsoft YaHei UI",9F);
-   var top=new TableLayoutPanel { Dock=DockStyle.Top,Height=125,ColumnCount=3,RowCount=3,Padding=new Padding(12) };
+   var top=new TableLayoutPanel { Dock=DockStyle.Top,Height=104,ColumnCount=3,RowCount=3,Padding=new Padding(10) };
    top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,70));top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,110));
    top.Controls.Add(new Label { Text="目标目录",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft },0,0);
    destination.Dock=DockStyle.Fill;destination.Text=initialDestination??"";top.Controls.Add(destination,1,0);
@@ -231,13 +232,13 @@ namespace Kedit.SafeCopy {
    top.SetColumnSpan(hint,3);top.Controls.Add(hint,0,1);
    summary.Text="等待预览";summary.Dock=DockStyle.Fill;summary.Font=new Font(Font,FontStyle.Bold);summary.ReadOnly=true;summary.BorderStyle=BorderStyle.None;summary.BackColor=top.BackColor;summary.ScrollBars=RichTextBoxScrollBars.None;summary.Multiline=false;summary.TabStop=false;summary.DetectUrls=false;
    top.SetColumnSpan(summary,3);top.Controls.Add(summary,0,2);Controls.Add(top);
-   var bottom=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=78,Padding=new Padding(12),FlowDirection=FlowDirection.RightToLeft };
-   preview.Text="预览";preview.Width=90;execute.Text="开始复制";execute.Width=110;execute.Enabled=false;
+   var bottom=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=53,Padding=new Padding(8),FlowDirection=FlowDirection.RightToLeft };
+   preview.Text="重新比对";preview.Width=90;execute.Text="开始复制";execute.Width=110;execute.Enabled=false;
    cancel.Text="取消任务";cancel.Width=90;cancel.Enabled=false;logs.Text="查看日志";logs.Width=90;
    allNewer.Text="选择全部较新文件（需确认）";allNewer.AutoSize=true;allNewer.Enabled=false;ack.Text="我确认覆盖勾选的较新文件";ack.AutoSize=true;ack.Visible=false;
    bottom.Controls.Add(execute);bottom.Controls.Add(cancel);bottom.Controls.Add(preview);bottom.Controls.Add(logs);bottom.Controls.Add(ack);bottom.Controls.Add(allNewer);Controls.Add(bottom);
-   progress.Dock=DockStyle.Bottom;progress.Height=12;Controls.Add(progress);
-   status.Dock=DockStyle.Bottom;status.Height=80;status.Multiline=true;status.ReadOnly=true;status.ScrollBars=ScrollBars.Vertical;status.Text="预览不会修改文件。";Controls.Add(status);
+   progress.Dock=DockStyle.Bottom;progress.Height=8;Controls.Add(progress);
+   status.Dock=DockStyle.Bottom;status.Height=48;status.Multiline=true;status.ReadOnly=true;status.ScrollBars=ScrollBars.Vertical;status.Text="预览不会修改文件。";Controls.Add(status);
    grid.Dock=DockStyle.Fill;grid.AllowUserToAddRows=false;grid.AllowUserToDeleteRows=false;grid.ReadOnly=false;grid.RowHeadersVisible=false;grid.BackgroundColor=Color.White;
    grid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
    var check=new DataGridViewCheckBoxColumn { Name="Cover",HeaderText="本次复制",FillWeight=12 };
@@ -279,7 +280,7 @@ namespace Kedit.SafeCopy {
   string Summary(){if(plan==null)return "等待预览";int selected=plan.Entries.Count(x=>x.Kind==CopyKind.Newer&&x.Checked);return "本次将新增 "+plan.Count(CopyKind.New)+" 个、覆盖 "+(plan.Count(CopyKind.Replace)+selected)+" 个；保留较新 "+(plan.Count(CopyKind.Newer)-selected)+" 个；跳过相同文件 "+plan.Count(CopyKind.Skip)+" 个"+(plan.NewDirectories>0?"；新建目录 "+plan.NewDirectories+" 个":"")+"。";}
   static string Time(FileState state){return state==null?"":new DateTime(state.Ticks,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm");}
   void DisplayPlan(){grid.Rows.Clear();foreach(var item in plan.Entries.Where(x=>x.Kind!=CopyKind.Skip)){bool selected=item.Kind!=CopyKind.Newer;int i=grid.Rows.Add(selected,item.Kind==CopyKind.New?"新增到目标":item.Kind==CopyKind.Replace?"覆盖目标文件":"保留目标（较新）",item.Relative,Time(item.BeforeSource),Time(item.BeforeTarget));var row=grid.Rows[i];row.Tag=item;if(selected){row.Cells["Cover"].ReadOnly=true;row.Cells["Cover"].Style.BackColor=Color.AliceBlue;}else row.DefaultCellStyle.BackColor=Color.LightYellow;}allNewer.Checked=false;allNewer.Enabled=plan.Count(CopyKind.Newer)>0;ShowSummary(Summary());hint.Text="已打勾的文件会复制；黄色的目标较新文件默认保留。双击黄色行可用 WinMerge 对比。";ResetConfirmation();if(plan.NewDirectories==0&&grid.Rows.Count==0){execute.Enabled=false;status.Text="无需复制。已核对相同元数据文件的内容。";}else status.Text="预览完成。请核对本次复制范围。较新文件勾选后需要再次确认。";}
-  async Task Preview(){if(busy)return;CopyPlan next=null;try{compareTimer.Stop();compared.Clear();plan=null;grid.Rows.Clear();ResetConfirmation();if(!Directory.Exists(destination.Text)){status.Text="目标目录未识别或不存在。请选择目标目录，再点击预览。";ShowSummary("等待预览");return;}var paths=ReadClipboard();string target=destination.Text;work=new CancellationTokenSource();var token=work.Token;SetBusy(true);CenterPreviewOverlay();previewOverlay.Visible=true;previewOverlay.BringToFront();spinner.Start();ShowPreviewStage("正在整理文件清单…");runId=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");next=await Task.Run(()=>{var p=CopyEngine.Plan(paths,target);Invoke(new Action(()=>{ShowPreviewStage("正在检查目标文件…");}));int n=0;foreach(var job in p.Jobs){token.ThrowIfCancellationRequested();int code=CopyEngine.Robo(job,true,true,CopyEngine.NewLog(runId,"preview",n++),token);if(code>=8)throw new IOException("预演遇到错误，请查看日志后重试。");}Invoke(new Action(()=>{ShowPreviewStage("正在完成预演…");}));return p;},token);plan=next;DisplayPlan();}catch(OperationCanceledException){status.Text="预览已取消。";ShowSummary("等待预览");}catch(Exception ex){status.Text=ex is InvalidOperationException?ex.Message+" 请先在资源管理器按 Ctrl+C 复制文件或文件夹。":"预览未完成："+ex.Message;ShowSummary("等待预览");plan=null;grid.Rows.Clear();}finally{spinner.Stop();previewOverlay.Visible=false;work=null;SetBusy(false);if(plan!=null)ResetConfirmation();}}
+  async Task Preview(){if(busy)return;CopyPlan next=null;try{compareTimer.Stop();compared.Clear();plan=null;grid.Rows.Clear();ResetConfirmation();if(!Directory.Exists(destination.Text)){status.Text="目标目录未识别或不存在。请选择目标目录，再点击预览。";ShowSummary("等待预览");return;}var paths=ReadClipboard();string target=destination.Text;work=new CancellationTokenSource();var token=work.Token;SetBusy(true);CenterPreviewOverlay();previewOverlay.Visible=true;previewOverlay.BringToFront();spinner.Start();ShowPreviewStage("正在整理文件清单…");runId=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Process.GetCurrentProcess().Id;next=await Task.Run(()=>{CopyEngine.PruneLogs(CopyEngine.LogDirectory,4);var p=CopyEngine.Plan(paths,target);Invoke(new Action(()=>{ShowPreviewStage("正在检查目标文件…");}));int n=0;foreach(var job in p.Jobs){token.ThrowIfCancellationRequested();int code=CopyEngine.Robo(job,true,true,CopyEngine.NewLog(runId,"preview",n++),token);if(code>=8)throw new IOException("预演遇到错误，请查看日志后重试。");}Invoke(new Action(()=>{ShowPreviewStage("正在完成预演…");}));return p;},token);plan=next;DisplayPlan();}catch(OperationCanceledException){status.Text="预览已取消。";ShowSummary("等待预览");}catch(Exception ex){status.Text=ex is InvalidOperationException?ex.Message+" 请先在资源管理器按 Ctrl+C 复制文件或文件夹。":"预览未完成："+ex.Message;ShowSummary("等待预览");plan=null;grid.Rows.Clear();}finally{spinner.Stop();previewOverlay.Visible=false;work=null;SetBusy(false);if(plan!=null)ResetConfirmation();}}
   async Task Execute(){if(busy||plan==null||refreshing){if(refreshing)status.Text="正在刷新 WinMerge 修改，请稍候。";return;}UpdateSelected();var selected=plan.Entries.Where(x=>x.Kind==CopyKind.Newer&&x.Checked).ToList();if(plan.Count(CopyKind.New)+plan.Count(CopyKind.Replace)+plan.NewDirectories+selected.Count==0){status.Text="未选择要覆盖的较新文件，本次无需复制。";return;}if(selected.Count>0&&!confirming){confirming=true;ack.Visible=true;ack.Checked=false;execute.Text="确认后执行";execute.Enabled=false;status.Text="即将用源文件覆盖勾选的 "+selected.Count+" 个较新目标。请勾选确认，再点击执行。";return;}if(selected.Count>0&&!ack.Checked)return;
    try{SetBusy(true);status.Text="正在复制。取消会停止后续任务；已完成的文件不会自动回滚。";work=new CancellationTokenSource();var token=work.Token;var report=await Task.Run(()=>Run(plan,selected,token));DisplayResults(report);}
    catch(Exception ex){status.Text="复制未完成："+ex.Message+"\r\n部分文件可能已复制，请重新预览核对。日志位于 "+CopyEngine.LogDirectory;}
