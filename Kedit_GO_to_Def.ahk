@@ -1,5 +1,5 @@
-﻿;@Ahk2Exe-SetVersion 19.0.0.118
-;@Ahk2Exe-SetProductVersion v19.00-Amiya.v118
+﻿;@Ahk2Exe-SetVersion 19.0.0.119
+;@Ahk2Exe-SetProductVersion v19.00-Amiya.v119
 ;; =======================================================
 ;; 【核心修复】强制脚本以管理员身份运行 (放在脚本最顶部)
 ;; =======================================================
@@ -24,7 +24,7 @@
 #NoEnv
 SendMode Input
 SetWorkingDir %A_ScriptDir%
-Global CurrentVersion := "v19.00-Amiya.v118"
+Global CurrentVersion := "v19.00-Amiya.v119"
 
 ; 定义配置文件路径
 IniFile := A_ScriptDir . "\Kedit_Settings.ini"
@@ -1433,38 +1433,70 @@ Label_VS_Redo:
 return
 
 Label_VS_ToggleComment:
-    ; 只读取原始选区，不移动光标或重建选区，避免操作时出现闪烁。
     if (VSCommentBusy)
         return
     VSCommentBusy := true
-    UsageToken_VS_ToggleComment := UsageHit("VS_ToggleComment")
-
-    VSComment_ClipSaved := ClipboardAll
-    Clipboard := ""
-    SendInput, ^c
-    ClipWait, 0.5
-
-    VSComment_SelectedText := ErrorLevel ? "" : Clipboard
-
-    ; 恢复用户剪贴板，避免快捷键改变剪贴板内容。
-    Clipboard := VSComment_ClipSaved
-    VSComment_ClipSaved := ""
-
-    VSComment_Uncomment := VSSelectionNeedsUncomment(VSComment_SelectedText)
-
-    if (VSComment_Uncomment) {
-        ShowOSD("VS: Uncomment Selection")
-        SendInput, ^k
-        Sleep, 40
-        SendInput, ^u
-    } else {
-        ShowOSD("VS: Comment Selection")
-        SendInput, ^k
-        Sleep, 40
-        SendInput, ^c
-    }
-    VSCommentBusy := false
+    ; 从 Ctrl+/ 热键线程退出，再等待右 Ctrl 的真实松开事件。
+    SetTimer, ProcessVSCommentToggle, -1
 return
+
+ProcessVSCommentToggle:
+    VSComment_HasClipboardBackup := false
+    try {
+        if (!VSCommentWaitCtrlRelease(1000)) {
+            ShowOSD("请松开 Ctrl 后重试 VS 注释")
+            return
+        }
+        if (!WinActive("ahk_exe devenv.exe"))
+            return
+        ; 清除可能遗留的模拟 Ctrl 状态，之后才发送 VS 组合键。
+        SendInput, {Blind}{LCtrl Up}{RCtrl Up}
+        UsageToken_VS_ToggleComment := UsageHit("VS_ToggleComment")
+        VSComment_ClipSaved := ClipboardAll
+        VSComment_HasClipboardBackup := true
+        Clipboard := ""
+        SendInput, ^c
+        ClipWait, 0.5
+        VSComment_SelectedText := ErrorLevel ? "" : Clipboard
+        VSComment_Uncomment := VSSelectionNeedsUncomment(VSComment_SelectedText)
+        if (VSComment_Uncomment) {
+            ShowOSD("VS: Uncomment Selection")
+            SendInput, ^k
+            Sleep, 40
+            SendInput, ^u
+        } else {
+            ShowOSD("VS: Comment Selection")
+            SendInput, ^k
+            Sleep, 40
+            SendInput, ^c
+        }
+    } catch VSCommentError {
+        ShowOSD("VS 注释未完成，请重试")
+    } finally {
+        try {
+            if (VSComment_HasClipboardBackup)
+                Clipboard := VSComment_ClipSaved
+        } catch VSClipboardError {
+        }
+        VSComment_ClipSaved := ""
+        try {
+            if (!GetKeyState("LCtrl", "P") && !GetKeyState("RCtrl", "P"))
+                SendInput, {Blind}{LCtrl Up}{RCtrl Up}
+        } catch VSKeyError {
+        }
+        VSCommentBusy := false
+    }
+return
+
+VSCommentWaitCtrlRelease(TimeoutMs) {
+    Started := A_TickCount
+    while (GetKeyState("LCtrl", "P") || GetKeyState("RCtrl", "P")) {
+        if (A_TickCount - Started >= TimeoutMs)
+            return false
+        Sleep, 10
+    }
+    return true
+}
 
 VSSelectionNeedsUncomment(Text) {
     ; VS 注释后，第一行的 // 可能位于原选区左侧；第二行通常仍能带出 //。
